@@ -1,0 +1,65 @@
+name: ci
+on:
+  # A branch runs CI when dispatched, with the legs it needs.
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      debug_enabled:
+        type: boolean
+        default: false
+      # Runs some legs alone, while one is being made to pass.
+      legs:
+        description: The native legs, as a JSON list
+        type: string
+        default: '["linux-x86-64", "linux-arm64", "macos-arm64", "macos-x86-64"]'
+permissions:
+  contents: read
+# A newer run on a ref makes the older one's result moot.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    name: ${{ matrix.name }}
+    # A matrix include for a name the list leaves out would add that leg
+    # back, so the runner is looked up by name.
+    runs-on: ${{ fromJSON('{"linux-x86-64":"ubuntu-24.04","linux-arm64":"ubuntu-24.04-arm","macos-arm64":"macos-26","macos-x86-64":"macos-26-intel"}')[matrix.name] }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        name: ${{ fromJSON(inputs.legs || '["linux-x86-64", "linux-arm64", "macos-arm64", "macos-x86-64"]') }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - name: The kernel's libraries
+        run: git -C kernel submodule update --init -- lib
+      - name: Packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libncurses-dev
+      - name: Chez
+        id: chez
+        uses: jaybonthius/setup-chez-scheme@v1
+      # As Nix's GCC first on a user's PATH, which does not search the
+      # macOS SDK, so every C build Tuna runs must take Apple's compiler.
+      - name: A cc first on PATH that links nothing
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p ~/other-cc
+          printf '#!/bin/sh\necho "ld: library not found" >&2\nexit 1\n' > ~/other-cc/cc
+          chmod +x ~/other-cc/cc
+          echo "$HOME/other-cc" >> "$GITHUB_PATH"
+      - name: Build
+        run: make exe SCHEME="${{ steps.chez.outputs.prefix }}/bin/scheme"
+      - name: Tests
+        run: make test SCHEME="${{ steps.chez.outputs.prefix }}/bin/scheme"
+      - name: Debug shell
+        if: ${{ failure() && inputs.debug_enabled }}
+        uses: owenthereal/action-upterm@v2
+        with:
+          limit-access-to-actor: true
+          wait-timeout-minutes: 15
