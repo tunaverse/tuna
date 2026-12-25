@@ -4,6 +4,8 @@ An extensible computing environment written in Chez Scheme.
 
 ## Installation
 
+Building the default plugins needs CMake, Zig 0.16 and a C++ compiler; the plugins' [requirements](https://github.com/tunaverse/plugins#requirements) list the rest.
+
 On Linux and macOS, install the [Tuna kernel](https://github.com/tunaverse/kernel) and its [default plugins](https://github.com/tunaverse/plugins) with:
 
 ```sh
